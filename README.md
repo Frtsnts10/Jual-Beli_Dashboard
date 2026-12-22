@@ -250,4 +250,4 @@ close, the seller sees a banner) and set any user's plan by hand. Every action i
 
 ## License
 
-[MIT](LICENSE)
+All rights reserved. The code is public to read, not to reuse: see [LICENSE](LICENSE).
