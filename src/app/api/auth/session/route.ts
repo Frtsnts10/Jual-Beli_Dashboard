@@ -3,12 +3,14 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { SESSION_COOKIE } from "@/lib/access/auth";
 import { acceptPendingInvites } from "@/lib/access/team";
+import { allow } from "@/lib/rate-limit";
 
 const EXPIRES_IN_MS = 14 * 24 * 60 * 60 * 1000;
 const DEMO_EXPIRES_IN_MS = 24 * 60 * 60 * 1000;
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await allow("session"))) return NextResponse.json({ error: "Terlalu banyak percobaan. Coba lagi nanti." }, { status: 429 });
     const { idToken, fullName } = (await req.json()) as { idToken?: string; fullName?: string };
     if (!idToken) return NextResponse.json({ error: "Missing idToken" }, { status: 400 });
 

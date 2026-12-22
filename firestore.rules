@@ -2,115 +2,12 @@ rules_version = '2';
 
 // Data model: see src/types/schema.ts (plan-dashboard.md §5).
 //
-// Both apps read and write Firestore through the Firebase Admin SDK on the server,
-// which bypasses these rules. The rules below are the second line of defence: they
-// define what a signed-in browser could do with the public web config if it talked to
-// Firestore directly.
-//
-// - Writes are server-only everywhere. Server actions enforce things rules cannot see
-//   cleanly (tier limits, unique slugs, prices taken from the product, PAID only via the
-//   seller's or admin's confirmation), so allowing client writes would let a tenant bypass them.
-// - Dashboard tenants can read only their own stores, products, vault and orders.
-// - The public can read active stores and published products (storefront catalogue).
-//   Store secrets (WA token, bot tokens) live in stores/{id}/private/*, which is
-//   never readable by clients.
-// - Orders are created by the storefront's server route, never directly by browsers:
-//   a public `create` rule would let anyone write orders with an arbitrary amount.
+// Closed to browsers. Both apps read and write Firestore only through the Firebase Admin SDK
+// on the server, which bypasses these rules; access checks live in the server code
+// (requireStore, requirePlatformAdmin, getCustomer). The web API key is public, so anything
+// allowed here could be queried by anyone, e.g. listing every store and its owner.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() {
-      return request.auth != null;
-    }
-    // Owner or an admin the owner added (stores/{id}.admin_uids).
-    function managesStore(storeId) {
-      let store = get(/databases/$(database)/documents/stores/$(storeId)).data;
-      return signedIn() && (store.owner_uid == request.auth.uid || request.auth.uid in store.get('admin_uids', []));
-    }
-
-    match /users/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid;
-      allow write: if false; // subscription_tier must never be client-writable
-    }
-
-    match /stores/{storeId} {
-      allow read: if resource.data.is_active == true
-                  || (signedIn() && (resource.data.owner_uid == request.auth.uid
-                                     || request.auth.uid in resource.data.get('admin_uids', [])));
-      allow write: if false;
-
-      match /private/{doc} {
-        allow read, write: if false;
-      }
-    }
-
-    match /products/{productId} {
-      allow read: if resource.data.is_published == true || managesStore(resource.data.store_id);
-      allow write: if false;
-    }
-
-    match /credentials_vault/{credentialId} {
-      allow read: if managesStore(resource.data.store_id);
-      allow write: if false;
-    }
-
-    match /orders/{orderId} {
-      allow read: if managesStore(resource.data.store_id);
-      allow write: if false;
-    }
-
-    // Buyer accounts (storefront sign-in): profile and saved checkout details are read and
-    // written only by the storefront/dashboard servers, never by a client.
-    match /customers/{uid} {
-      allow read, write: if false;
-    }
-
-    // Product reviews: written by the storefront server (buyer of a paid order), moderated
-    // through dashboard server actions. No client access.
-    match /reviews/{orderId} {
-      allow read, write: if false;
-    }
-
-    // Voucher codes: checked and consumed only inside the storefront's checkout transaction.
-    match /vouchers/{voucherId} {
-      allow read, write: if false;
-    }
-
-    // "Kabari saya" restock requests: written by the storefront server, read by the dashboard server.
-    match /restock_requests/{requestId} {
-      allow read, write: if false;
-    }
-
-    // Buyers' QRIS payment screenshots: written by the storefront server, shown to the seller
-    // by dashboard server actions only.
-    match /payment_proofs/{orderId} {
-      allow read, write: if false;
-    }
-
-    // Buyers' account-deletion requests: written by the storefront server, reviewed by a
-    // platform admin through dashboard server actions.
-    match /account_deletion_requests/{uid} {
-      allow read, write: if false;
-    }
-
-    // Admin center: support tickets (+ messages), announcements, per-user notifications and
-    // push-notification device tokens. Read and written only by dashboard server actions.
-    match /support_tickets/{ticketId} {
-      allow read, write: if false;
-      match /messages/{messageId} {
-        allow read, write: if false;
-      }
-    }
-    match /announcements/{id} {
-      allow read, write: if false;
-    }
-    match /notifications/{id} {
-      allow read, write: if false;
-    }
-    match /push_tokens/{token} {
-      allow read, write: if false;
-    }
-
-    // store_slugs, store_domains and anything else: server-only.
     match /{document=**} {
       allow read, write: if false;
     }

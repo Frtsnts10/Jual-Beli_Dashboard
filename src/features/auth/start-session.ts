@@ -1,4 +1,5 @@
 import type { UserCredential } from "firebase/auth";
+import { safePath } from "@/lib/safe-path";
 
 const ERRORS: Record<string, string> = {
   "auth/invalid-credential": "Email atau password salah.",
@@ -26,6 +27,5 @@ export async function startSession(cred: UserCredential, fullName?: string, next
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(data.error ?? "Gagal membuat sesi login.");
   }
-  // Only allow same-origin relative paths as the post-login destination.
-  window.location.href = next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
+  window.location.href = safePath(next, "/dashboard");
 }

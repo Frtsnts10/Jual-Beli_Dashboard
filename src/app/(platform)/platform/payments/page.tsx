@@ -2,6 +2,8 @@ import { subscriptionPaymentsForReview } from "@/lib/data/platform-queries";
 import { getPlatformQris } from "@/lib/data/platform-settings";
 import { formatDate, formatIDR } from "@/lib/utils";
 import { getCatalog } from "@/lib/catalog";
+import { requirePlatformAdmin } from "@/lib/access/platform";
+import { verifyMethod } from "@/lib/access/reauth";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +14,7 @@ import { SubscriptionReview } from "@/features/platform/subscription-review";
 export const metadata = { title: "Pembayaran paket" };
 
 export default async function PlatformPaymentsPage() {
+  const admin = await requirePlatformAdmin();
   const { plans } = await getCatalog();
   const [qris, { pending, recent }] = await Promise.all([getPlatformQris(), subscriptionPaymentsForReview()]);
   const plan = (p: (typeof pending)[number]) => `${plans[p.tier].name} ${p.period === "yearly" ? "tahunan" : "bulanan"}`;
@@ -24,6 +27,7 @@ export default async function PlatformPaymentsPage() {
           payment={qris}
           save={savePlatformQris}
           remove={removePlatformQris}
+          owner={{ email: admin.email, verifyWith: await verifyMethod(admin.uid) }}
           title="QRIS platform"
           description="QRIS milik platform untuk pembelian paket Pro/Ultimate. Nominal + kode unik terisi otomatis di halaman Langganan seller."
           missing="Belum ada QRIS platform — seller belum bisa membeli paket."

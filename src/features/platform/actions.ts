@@ -1,6 +1,8 @@
 "use server";
 
 import { demoBlocked } from "@/lib/access/demo";
+import { reauthRequired } from "@/lib/access/reauth";
+import { getPlatformQris } from "@/lib/data/platform-settings";
 import { revalidatePath } from "next/cache";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
@@ -86,10 +88,13 @@ export async function setUserPlan(
 /** The platform's own QRIS, used for plan purchases (sellers pay it and upload a proof). */
 export async function savePlatformQris(
   payload: string,
+  idToken?: string,
 ): Promise<ActionResult<{ merchant: string }>> {
   const demo = await demoBlocked();
   if (demo) return demo;
   const admin = await requirePlatformAdmin();
+  const denied = (await getPlatformQris()) && (await reauthRequired(idToken, admin.uid));
+  if (denied) return denied;
   const qris = payload.trim();
   const info = inspectQris(qris);
   if (!info.ok) return fail(info.error);
@@ -115,10 +120,12 @@ export async function savePlatformQris(
   return { ok: true, data: { merchant: info.merchant } };
 }
 
-export async function removePlatformQris(): Promise<ActionResult> {
+export async function removePlatformQris(idToken?: string): Promise<ActionResult> {
   const demo = await demoBlocked();
   if (demo) return demo;
   const admin = await requirePlatformAdmin();
+  const denied = await reauthRequired(idToken, admin.uid);
+  if (denied) return denied;
   await adminDb
     .collection("platform")
     .doc("settings")

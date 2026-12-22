@@ -194,13 +194,11 @@ export async function markTicketSeen(
   ticketId: string,
   as: "admin" | "user",
 ): Promise<void> {
-  if (as === "admin") await requirePlatformAdmin();
-  else await requireUser();
-  await adminDb
-    .collection("support_tickets")
-    .doc(ticketId)
-    .update({ [as === "admin" ? "unread_by_admin" : "unread_by_user"]: false })
-    .catch(() => {});
+  const user = as === "admin" ? await requirePlatformAdmin() : await requireUser();
+  const ref = adminDb.collection("support_tickets").doc(ticketId);
+  const t = await ref.get();
+  if (!t.exists || (as === "user" && t.get("uid") !== user.uid)) return;
+  await ref.update({ [as === "admin" ? "unread_by_admin" : "unread_by_user"]: false }).catch(() => {});
 }
 
 // ---------- Announcements ----------
