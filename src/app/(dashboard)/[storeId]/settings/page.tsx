@@ -123,6 +123,7 @@ export default async function SettingsPage({
               payment={store.payment}
               save={saveStoreQris.bind(null, storeId)}
               remove={removeStoreQris.bind(null, storeId)}
+              owner={{ email: user.email, verifyWith: await verifyMethod(user.uid) }}
             />
           )}
           {tab === "domain" && (

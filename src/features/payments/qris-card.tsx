@@ -2,10 +2,13 @@
 
 import { useRef, useState, useTransition } from "react";
 import jsQR from "jsqr";
-import { CheckCircle2, ImageUp, Loader2, QrCode, Trash2 } from "lucide-react";
+import { CheckCircle2, ImageUp, Loader2, Lock, QrCode, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { reauthenticate } from "@/features/auth/reauth";
 import { inspectQris } from "@/lib/qris";
 import { formatDate } from "@/lib/utils";
 import type { StorePayment } from "@/types/schema";
@@ -33,13 +36,16 @@ export function QrisCard({
   payment,
   save,
   remove,
+  owner,
   title = "Pembayaran — QRIS toko",
   description = "Pembeli membayar langsung ke QRIS Anda dengan nominal pas (ditambah kode unik). Mereka wajib mengunggah bukti bayar, lalu Anda konfirmasi di menu Pesanan setelah cek mutasi. Tanpa biaya platform.",
   missing = "Belum ada QRIS — pembeli belum bisa checkout.",
 }: {
   payment: StorePayment | null;
-  save: (payload: string) => Promise<ActionResult<{ merchant: string }>>;
-  remove: () => Promise<ActionResult>;
+  save: (payload: string, idToken?: string) => Promise<ActionResult<{ merchant: string }>>;
+  remove: (idToken?: string) => Promise<ActionResult>;
+  /** Who signs in again before an existing QRIS can be changed, and how. */
+  owner: { email: string; verifyWith: "password" | "google" };
   title?: string;
   description?: string;
   missing?: string;
@@ -48,6 +54,23 @@ export function QrisCard({
   const [pending, start] = useTransition();
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
+  /** Proof of a fresh sign-in; the server accepts it for five minutes. */
+  const [idToken, setIdToken] = useState<string>();
+  const locked = !!payment && !idToken;
+
+  const verify = () =>
+    start(async () => {
+      setError(null);
+      const token = await reauthenticate(owner.verifyWith, owner.email, password);
+      setPassword("");
+      if (token) setIdToken(token);
+    });
+  /** Locks the card again: the next change needs a new sign-in. */
+  const relock = (message?: string) => {
+    setIdToken(undefined);
+    if (message) setError(message);
+  };
 
   async function onFile(file: File | undefined) {
     if (!file) return;
@@ -59,8 +82,9 @@ export function QrisCard({
       const info = inspectQris(payload);
       if (!info.ok) return setError(info.error);
       start(async () => {
-        const res = await save(payload);
-        if (!res.ok) return void setError(res.error);
+        const res = await save(payload, idToken);
+        if (!res.ok) return relock(res.error);
+        relock();
         toast.success(`QRIS ${res.data?.merchant} tersimpan`);
       });
     } catch {
@@ -102,7 +126,28 @@ export function QrisCard({
         {error && <p className="text-destructive text-sm">{error}</p>}
         <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
       </CardContent>
-      <CardFooter className="flex flex-wrap justify-end gap-2">
+      {locked ? (
+        <CardFooter>
+          <form
+            className="flex w-full flex-wrap items-end justify-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              verify();
+            }}
+          >
+            {owner.verifyWith === "password" && (
+              <div className="grid min-w-48 flex-1 gap-2">
+                <Label htmlFor="qris-password">Password Anda, untuk mengubah QRIS</Label>
+                <Input id="qris-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+              </div>
+            )}
+            <Button variant="outline" disabled={busy}>
+              {busy ? <Loader2 className="animate-spin" /> : <Lock />} {owner.verifyWith === "google" ? "Verifikasi dengan Google untuk mengubah" : "Buka kunci"}
+            </Button>
+          </form>
+        </CardFooter>
+      ) : (
+        <CardFooter className="flex flex-wrap justify-end gap-2">
         {payment && (
           <Button
             variant="ghost"
@@ -110,8 +155,8 @@ export function QrisCard({
             onClick={() =>
               confirm("Hapus QRIS? Pembayaran tidak bisa dilakukan sampai QRIS di-upload lagi.") &&
               start(async () => {
-                const res = await remove();
-                if (!res.ok) toast.error(res.error);
+                const res = await remove(idToken);
+                relock(res.ok ? undefined : res.error);
               })
             }
           >
@@ -122,6 +167,7 @@ export function QrisCard({
           {busy ? <Loader2 className="animate-spin" /> : <ImageUp />} {payment ? "Ganti QRIS" : "Upload QRIS"}
         </Button>
       </CardFooter>
+      )}
     </Card>
   );
 }

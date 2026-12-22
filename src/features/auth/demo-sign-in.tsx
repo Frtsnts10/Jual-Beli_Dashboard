@@ -2,14 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { signInWithCustomToken } from "firebase/auth";
-import { auth } from "@/lib/firebase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { LogoLoader } from "@/components/logo-loader";
-import { startSession } from "./start-session";
 
-/** Signs in as the demo seller (custom token from /api/auth/demo) and opens the dashboard. */
+/** Signs in as the demo seller (session cookie from /api/auth/demo) and opens the dashboard. */
 export function DemoSignIn() {
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
@@ -19,9 +16,9 @@ export function DemoSignIn() {
     started.current = true;
     (async () => {
       const res = await fetch("/api/auth/demo", { method: "POST" });
-      const data = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
-      if (!res.ok || !data.token) throw new Error(data.error ?? "Demo tidak tersedia saat ini.");
-      await startSession(await signInWithCustomToken(auth, data.token), undefined, "/dashboard");
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Demo tidak tersedia saat ini.");
+      window.location.assign("/dashboard");
     })().catch((err: Error) => setError(err.message || "Demo tidak tersedia saat ini."));
   }, []);
 

@@ -57,8 +57,6 @@ export async function connectDomain(storeId: string, raw: string): Promise<Actio
     if (err instanceof Error && err.message === "DOMAIN_TAKEN") return fail("Domain ini sudah dipakai toko lain.");
     throw err;
   }
-  // Lets buyers use "Lanjut dengan Google" on the store's own domain.
-  await updateAuthorizedDomains({ add: domainHosts(domain) }).catch((err) => console.error("Authorized-domain add failed:", err));
   revalidatePath(`/${storeId}/settings`);
   return { ok: true };
 }
@@ -138,11 +136,14 @@ export async function checkDomain(storeId: string): Promise<ActionResult<{ activ
     else if (state.misconfigured) message = "Record DNS belum mengarah ke kami (bisa butuh 5 menit–24 jam).";
   }
   const live = attached && dns ? await liveCheck(domain, storeId) : { ok: false, message: null };
-  // Idempotent: also covers domains connected before Google sign-in existed on storefronts.
-  await updateAuthorizedDomains({ add: domainHosts(domain) }).catch((err) => console.error("Authorized-domain add failed:", err));
   if (!message) message = live.message;
 
   const active = attached && dns && live.ok;
+  // Lets buyers use "Lanjut dengan Google" there. Only while the domain serves this store: any site on
+  // Firebase's list can open our Google sign-in and receive the visitor's token.
+  await updateAuthorizedDomains(active ? { add: domainHosts(domain) } : { remove: domainHosts(domain) }).catch((err) =>
+    console.error("Authorized-domain update failed:", err),
+  );
   await adminDb.collection("stores").doc(storeId).update({
     custom_domain_status: { state: active ? "active" : "pending", checks: { attached, dns, live: live.ok }, message, checked_at: FieldValue.serverTimestamp() },
   });

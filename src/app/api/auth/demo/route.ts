@@ -1,15 +1,23 @@
 import { NextResponse } from "next/server";
-import { adminAuth } from "@/lib/firebase/admin";
+import { SESSION_COOKIE } from "@/lib/access/auth";
+import { DEMO_SESSION_MS, demoSessionCookie } from "@/lib/firebase/demo-session";
+import { allow } from "@/lib/rate-limit";
 
 /** The showcase seller (scripts/seed-demo.mjs). Only a login carrying the demo claim is handed out. */
 const DEMO_EMAIL = process.env.DEMO_SELLER_EMAIL || "demo@belidi.biz.id";
 
-/**
- * "Coba demo": a custom token for the read-only demo seller. The browser signs in with it and
- * exchanges the ID token for a session cookie (/api/auth/session) like any other login.
- */
+/** "Coba demo": sets a short session cookie for the read-only demo seller. */
 export async function POST() {
-  const user = await adminAuth.getUserByEmail(DEMO_EMAIL).catch(() => null);
-  if (!user || user.customClaims?.demo !== true) return NextResponse.json({ error: "Akun demo belum disiapkan." }, { status: 404 });
-  return NextResponse.json({ token: await adminAuth.createCustomToken(user.uid) });
+  if (!(await allow("session"))) return NextResponse.json({ error: "Terlalu banyak percobaan. Coba lagi nanti." }, { status: 429 });
+  const session = await demoSessionCookie(DEMO_EMAIL);
+  if (!session) return NextResponse.json({ error: "Akun demo belum disiapkan." }, { status: 404 });
+  const res = NextResponse.json({ success: true });
+  res.cookies.set(SESSION_COOKIE, session, {
+    maxAge: DEMO_SESSION_MS / 1000,
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    sameSite: "lax",
+  });
+  return res;
 }
